@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memoria en la nube</title>
+<style>
+  body{margin:0;background:#dceefb;color:#14324a;font-family:"Trebuchet MS",sans-serif;text-align:center;padding:24px 12px}
+  h1{margin:0 0 4px}
+  #tablero{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;max-width:440px;margin:16px auto}
+  button{font:inherit;cursor:pointer;border:0;border-radius:12px}
+  .carta{aspect-ratio:1;background:#1f5f8b;color:#1f5f8b;font-weight:bold;font-size:clamp(11px,3.2vw,15px);padding:4px}
+  .carta.visible{background:#fff;color:#14324a}
+  .carta.lista{background:#bfe8c8;color:#14324a}
+  #otra{background:#ffb703;padding:10px 20px;font-weight:bold}
+  #mensaje{min-height:3em;max-width:440px;margin:12px auto}
+</style>
+</head>
+<body>
+<h1>Memoria en la nube</h1>
+<p>Encontrá los pares de servicios de AWS.</p>
+<p>Intentos: <b id="intentos">0</b> | Tiempo: <b id="tiempo">0</b> s</p>
+<div id="tablero"></div>
+<p id="mensaje" aria-live="polite"></p>
+<div id="guardar" hidden>
+<input id="apodo" maxlength="15" placeholder="Apodo" aria-label="Apodo">
+<button id="enviar">Guardar puntaje</button>
+</div>
+<button id="otra">Jugar de nuevo</button>
+<h2>Mejores 10</h2>
+<ol id="ranking" style="display:inline-block;text-align:left"></ol>
+<script>
+const servicios = {
+  "S3":"guarda archivos.",
+  "Lambda":"ejecuta código sin administrar servidores.",
+  "EC2":"ofrece servidores virtuales.",
+  "DynamoDB":"es una base de datos NoSQL.",
+  "Amplify":"publica aplicaciones web.",
+  "Bedrock":"da acceso a modelos de IA generativa.",
+  "SageMaker":"sirve para entrenar modelos.",
+  "CloudFront":"distribuye contenido rápido en todo el mundo."
+};
+const $ = id => document.getElementById(id);
+const API = "PEGA_AQUI_LA_URL_DE_LAMBDA";
+
+async function cargarRanking(){
+  try {
+    const r = await fetch(API);
+    if(!r.ok) throw new Error();
+    $("ranking").replaceChildren(...(await r.json()).map(p => {
+      const li = document.createElement("li");
+      li.textContent = `${p.apodo}: ${p.intentos} intentos, ${p.segundos} s`;
+      return li;
+    }));
+  } catch { $("ranking").textContent = "No se pudo cargar el ranking."; }
+}
+let abiertas, pares, intentos, segundos, reloj, espera;
+
+function iniciar(){
+  clearInterval(reloj); clearTimeout(espera);
+  $("guardar").hidden = true; $("enviar").disabled = false;
+  abiertas = []; pares = 0; intentos = 0; segundos = 0; reloj = null;
+  $("intentos").textContent = 0; $("tiempo").textContent = 0;
+  $("mensaje").textContent = ""; $("tablero").innerHTML = "";
+  const mazo = [...Object.keys(servicios), ...Object.keys(servicios)];
+  for(let i = mazo.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [mazo[i], mazo[j]] = [mazo[j], mazo[i]];
+  }
+  mazo.forEach(nombre => {
+    const c = document.createElement("button");
+    c.className = "carta"; c.textContent = "?";
+    c.setAttribute("aria-label", "Carta oculta");
+    c.onclick = () => voltear(c, nombre);
+    $("tablero").appendChild(c);
+  });
+}
+
+function voltear(c, nombre){
+  if(abiertas.length === 2 || c.classList.contains("visible") || c.classList.contains("lista")) return;
+  if(!reloj) reloj = setInterval(() => $("tiempo").textContent = ++segundos, 1000);
+  c.classList.add("visible"); c.textContent = nombre; c.setAttribute("aria-label", nombre);
+  abiertas.push(c);
+  if(abiertas.length < 2) return;
+  $("intentos").textContent = ++intentos;
+  const [a, b] = abiertas;
+  if(a.textContent === b.textContent){
+    a.className = b.className = "carta lista";
+    abiertas = [];
+    $("mensaje").textContent = nombre + " " + servicios[nombre];
+    if(++pares === Object.keys(servicios).length){
+      clearInterval(reloj);
+      $("guardar").hidden = false;
+      $("mensaje").textContent = `¡Ganaste en ${intentos} intentos y ${segundos} segundos!`;
+    }
+  } else {
+    espera = setTimeout(() => {
+      abiertas.forEach(x => { x.classList.remove("visible"); x.textContent = "?"; x.setAttribute("aria-label", "Carta oculta"); });
+      abiertas = [];
+    }, 800);
+  }
+}
+$("enviar").onclick = async () => {
+  const apodo = $("apodo").value.trim();
+  if(!apodo) return $("apodo").focus();
+  $("enviar").disabled = true;
+  try {
+    const r = await fetch(API, { method:"POST", headers:{"content-type":"application/json"},
+      body: JSON.stringify({ apodo, intentos, segundos }) });
+    if(!r.ok) throw new Error();
+    $("guardar").hidden = true;
+    cargarRanking();
+  } catch {
+    $("enviar").disabled = false;
+    $("mensaje").textContent = "No se pudo guardar. Probá de nuevo.";
+  }
+};
+$("otra").onclick = iniciar;
+cargarRanking();
+iniciar();
+</script>
+</body>
+</html>
